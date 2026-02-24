@@ -1,0 +1,122 @@
+### Variables
+@baseUrl = http://localhost:3000
+@token = pk_test_12345
+@jobId = 7be96221-45d7-404f-8836-2b54ecfa32d2
+
+### Health
+GET {{baseUrl}}/
+###
+GET {{baseUrl}}/health
+###
+
+### Auth: sin token (401)
+POST {{baseUrl}}/v1/jobs
+Content-Type: application/json
+
+{
+  "imageUrl": "https://example.com/photo.jpg"
+}
+###
+
+### Auth: token inválido (401)
+POST {{baseUrl}}/v1/jobs
+Authorization: Bearer token_invalido
+Content-Type: application/json
+
+{
+  "imageUrl": "https://example.com/photo.jpg"
+}
+###
+
+### Crear job (202)
+POST {{baseUrl}}/v1/jobs
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "imageUrl": "https://example.com/photo.jpg",
+  "webhookUrl": "https://cliente.com/webhook/resultado",
+  "options": {
+    "style": "professional",
+    "format": "landscape"
+  }
+}
+###
+
+### Crear job mínimo (solo imageUrl)
+POST {{baseUrl}}/v1/jobs
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "imageUrl": "https://example.com/photo.jpg"
+}
+###
+
+### Idempotencia: misma key devuelve respuesta cacheada (202, sin cobrar de nuevo)
+POST {{baseUrl}}/v1/jobs
+Authorization: Bearer {{token}}
+Idempotency-Key: my-unique-key-123
+Content-Type: application/json
+
+{
+  "imageUrl": "https://example.com/photo2.jpg"
+}
+###
+# Ejecutar de nuevo la misma request: debe devolver el mismo jobId sin descontar otro crédito.
+
+### SSRF: imageUrl privada (400)
+POST {{baseUrl}}/v1/jobs
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "imageUrl": "http://192.168.1.1/photo.jpg"
+}
+###
+
+### Webhook sin HTTPS (400)
+POST {{baseUrl}}/v1/jobs
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "imageUrl": "https://example.com/photo.jpg",
+  "webhookUrl": "http://cliente.com/webhook"
+}
+###
+
+### Consultar estado de un job (edita @jobId arriba con el uuid que devolvió POST /v1/jobs)
+GET {{baseUrl}}/v1/jobs/{{jobId}}
+Authorization: Bearer {{token}}
+###
+
+### Job de otro usuario o inexistente (404)
+GET {{baseUrl}}/v1/jobs/00000000-0000-0000-0000-000000000000
+Authorization: Bearer {{token}}
+###
+
+### Internal callback (lo llama el mock; útil para probar a mano)
+# Sustituye JOB_UUID por un uuid de un job en cola
+# POST {{baseUrl}}/internal/callback
+# Content-Type: application/json
+#
+# {
+#   "jobId": "JOB_UUID",
+#   "status": "completed",
+#   "resultUrl": "https://storage.example.com/resultado.jpg"
+# }
+###
+# Fallo:
+# POST {{baseUrl}}/internal/callback
+# Content-Type: application/json
+#
+# {
+#   "jobId": "JOB_UUID",
+#   "status": "failed",
+#   "error": {
+#     "code": "PROCESSING_FAILED",
+#     "message": "Image processing failed after maximum retries"
+#   }
+# }
+###
