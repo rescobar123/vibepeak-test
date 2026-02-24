@@ -14,9 +14,6 @@ export const config = {
     password: process.env.DB_PASSWORD || 'vibepeak',
   },
 
-  /** Límites de trabajos simultáneos por plan */
-  concurrencyByPlan: {
-    basic: 1,
-    pro: 5,
-  } as Record<string, number>,
+  /** Base URL de esta API para que el procesador llame al callback (ej. http://localhost:3000) */
+  callbackBaseUrl: process.env.CALLBACK_BASE_URL || 'http://localhost:3000',
 } as const;
