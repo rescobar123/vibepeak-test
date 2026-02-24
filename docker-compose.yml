@@ -7,7 +7,7 @@ services:
       POSTGRES_PASSWORD: vibepeak
       POSTGRES_DB: vibepeak
     ports:
-      - "5432:5432"
+      - "5440:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
