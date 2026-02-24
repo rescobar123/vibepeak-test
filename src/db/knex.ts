@@ -19,6 +19,9 @@ const db = knex({
   migrations: {
     directory: path.join(__dirname, 'migrations'),
   },
+  seeds: {
+    directory: path.join(__dirname, 'seeds'),
+  },
 });
 
 export default db;

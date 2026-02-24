@@ -5,7 +5,7 @@
   "main": "dist/index.js",
   "packageManager": "pnpm@9.15.0",
   "scripts": {
-    "build": "tsc && tsc -p tsconfig.migrations.json",
+    "build": "tsc && tsc -p tsconfig.migrations.json && tsc -p tsconfig.seeds.json",
     "dev": "ts-node-dev --respawn --transpile-only src/index.ts",
     "knex": "knex",
     "migrate:latest": "pnpm exec ts-node -r dotenv/config node_modules/knex/bin/cli.js migrate:latest",
