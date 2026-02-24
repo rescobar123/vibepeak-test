@@ -2,6 +2,8 @@
 
 API REST pública para gestionar trabajos de procesamiento de imágenes de forma asíncrona. Incluye autenticación por API key, créditos, idempotencia, límites de concurrencia por plan y entrega de resultados vía webhook.
 
+---
+
 ## Cómo ejecutar
 
 ### Con Docker (recomendado)
@@ -12,7 +14,7 @@ docker compose up --build
 
 - **Postgres** en `localhost:5440` (usuario/DB: `vibepeak`, password: `vibepeak`).
 - **API** en `http://localhost:3000`.
-- Al arrancar el servicio `api` se ejecutan las migraciones y luego se inicia el servidor.
+- Al arrancar el servicio `api` se ejecutan las migraciones y seeds automáticamente.
 
 Comprobar: `GET http://localhost:3000/health`.
 
@@ -23,7 +25,6 @@ Comprobar: `GET http://localhost:3000/health`.
 
    ```bash
    cp .env.example .env
-   # Ajustar DB_PORT=5440 si Postgres está en 5440
    ```
 
 3. Instalar y arrancar:
@@ -35,61 +36,83 @@ Comprobar: `GET http://localhost:3000/health`.
    pnpm run dev
    ```
 
-- **API key de prueba:** `Authorization: Bearer pk_test_12345` (usuario basic, 10 créditos).
+**API keys de prueba:**
+- `pk_test_12345` — plan Basic (1 job simultáneo, 10 créditos)
+- `pk_pro_67890` — plan Pro (5 jobs simultáneos, 100 créditos)
 
-### Tests manuales
+---
 
-- Archivo **`api.http`** (REST Client en VS Code/Cursor): requests de ejemplo para health, auth, crear job, idempotencia, SSRF, GET job, webhook y callback interno.
+## Tests manuales
 
-### Tests automatizados
+Archivo **`api.http`** (REST Client en VS Code/Cursor): requests de ejemplo para health, auth, crear job, idempotencia, SSRF, GET job, webhook y callback interno.
 
-Requisito: Postgres corriendo con migraciones y seed aplicados (mismo entorno que desarrollo).
+## Tests automatizados
+
+Requisito: Postgres corriendo con migraciones y seed aplicados.
 
 ```bash
-pnpm run migrate:latest
 pnpm run seed:run
 pnpm test
 ```
 
-**Qué se testea**
+**Qué se testea:**
+- SSRF (unit): URLs públicas permitidas; rangos privados, loopback, link-local y webhook sin HTTPS rechazados.
+- Auth (integración): Sin header → 401; token inválido → 401.
+- POST /v1/jobs (integración): Idempotencia, 202 con formato correcto, 400 por SSRF, 429 por concurrencia.
+- GET /v1/jobs/:id (integración): 404 para job inexistente; 200 con body correcto.
 
-- **SSRF (unit):** `validateUrl` y `validateWebhookUrl`: URLs públicas permitidas; rangos privados, loopback, link-local y webhook sin HTTPS rechazados.
-- **Auth (integración):** Sin header → 401; token inválido → 401.
-- **POST /v1/jobs (integración):** Idempotencia (misma key → misma respuesta); 202 con jobId/statusUrl; 400 por SSRF y por webhook no HTTPS; 429 al superar concurrencia del plan.
-- **GET /v1/jobs/:id (integración):** 404 para job inexistente; 200 con body correcto cuando el job existe y pertenece al usuario.
-
-**Qué no se testea (alcance del challenge)**
-
-- Webhook (HMAC, reintentos): requiere mock de `fetch` y varios escenarios.
-- Callback interno aislado: cubierto de forma indirecta por el flujo.
-- Validación exhaustiva de body (Zod u otro).
-- Migraciones.
+**Qué no se testea (alcance del challenge):** webhook con mock de fetch, callback interno aislado, validación exhaustiva de body.
 
 ---
 
 ## Nota de arquitectura
 
-**Stack:** Node.js + TypeScript, Express, PostgreSQL, Knex.js (migraciones y queries), pnpm.
+**Stack:** Node.js + TypeScript, Express, PostgreSQL, Knex.js, pnpm.
 
-**Estructura:** Rutas delgadas que delegan en servicios; middleware de auth (Bearer → usuario por hash SHA-256 de la key) aplicado a `/v1`; error handler global. La lógica de negocio está en `services/` (jobs, webhook, procesador). Las tablas usan `id` serial como PK interno y `uuid` como identificador público (nunca se expone el id numérico).
+**Estructura:** Rutas delgadas que delegan en servicios; middleware de auth (Bearer → hash SHA-256) aplicado a `/v1`; error handler global. La lógica de negocio está en `services/`. Las tablas usan `id` serial como PK interno y `uuid` como identificador público.
 
-**Base de datos:** Tablas `plans` (límites por plan), `users` (key_hash, key_secret, plan_id, credits), `jobs` (status enum QUEUED/PROCESSING/COMPLETED/FAILED), `idempotency_cache`. Las migraciones se ejecutan al levantar el contenedor API.
+**Procesador:** Interfaz en `services/processing/types.ts`; el mock implementa esa interfaz (delay 3–5 s, ~20% fallos, llama a `POST /internal/callback`). Se puede sustituir por una cola real (Cloud Tasks, Bull, SQS) sin cambiar el código del API.
 
-**Procesador:** Interfaz en `services/processing/types.ts`; el mock implementa esa interfaz (delay 3–5 s, ~20 % fallos, llama a `POST /internal/callback`). Se puede sustituir por una cola real (Cloud Tasks, Bull, etc.) sin cambiar el resto del API.
+**Seguridad:** Validación anti-SSRF en `imageUrl` y `webhookUrl` (RFC 1918, loopback, link-local); `webhookUrl` exige HTTPS. API keys almacenadas como SHA-256. Webhooks firmados con HMAC-SHA256.
 
-**Seguridad:** Validación anti-SSRF en `imageUrl` y `webhookUrl` (rangos privados RFC 1918, loopback, link-local); `webhookUrl` exige HTTPS. API keys almacenadas como SHA-256.
-
-**Webhook:** Tras actualizar el job en el callback interno, si el job tiene `webhook_url` se envía el payload firmado con HMAC-SHA256 (cabeceras `X-Signature`, `X-Timestamp`) y hasta 3 reintentos con backoff 1s, 2s, 4s; no se reintenta en 4xx.
-
-**Trade-offs:** Idempotencia guardada en tabla (simple; con más tráfico podría ser Redis). Callback interno en el mismo proceso (el mock hace fetch a la propia API); en producción el procesador real llamaría desde otro servicio. No hay rate limiting global ni protección específica del endpoint `/internal/callback` más allá de la red (en producción convendría lista blanca de IPs o API key interna).
+**Trade-offs:** Idempotencia en tabla (simple; con más tráfico convendría Redis). Callback interno en el mismo proceso; en producción el procesador real llamaría desde otro servicio. No hay protección de red en `/internal/callback` más allá de confiar en el entorno (en producción: VPC + lista blanca de IPs o mTLS).
 
 ---
 
 ## Qué haría diferente con más tiempo
 
-- **Cola real:** Sustituir el mock por una cola (Redis/Bull, Cloud Tasks, SQS) para desacoplar el despacho del ciclo de vida del request y escalar el procesamiento.
-- **Protección del callback interno:** Autenticación (API key interna o mTLS) o restricción por IP para `POST /internal/callback`.
-- **Rate limiting:** Límite global por API key (p. ej. req/min) además del límite de concurrencia por plan.
-- **Observabilidad:** Logs estructurados, métricas (trabajos creados/completados/fallidos, latencia del webhook) y health que compruebe conexión a DB.
-- **Tests:** Ampliar cobertura (webhook con mock de fetch, 402 por créditos) y tests E2E con contenedores.
-- **Validación de entrada:** Schema validation (p. ej. Zod) en el body de POST `/v1/jobs` y del callback interno.
+### Corrección
+
+- **Race condition en concurrencia:** Dos requests simultáneas pueden pasar el check al mismo tiempo y crear más jobs de los permitidos. La solución es un `SELECT FOR UPDATE` o advisory lock en Postgres para hacer el check atómico.
+- **Job timeout:** Si el procesador nunca llama al callback, el job queda en `QUEUED` bloqueando el slot del usuario indefinidamente. Necesita un worker que marque como `FAILED` los jobs sin respuesta tras X minutos.
+- **DNS rebinding (SSRF avanzado):** La URL se valida en el request pero el procesador la resuelve más tarde. Un atacante puede usar DNS rebinding para que apunte a una IP interna en el momento del procesamiento. La defensa real es resolver el DNS en el momento de la validación y usar esa IP resuelta.
+
+### Resiliencia
+
+- **Outbox pattern para webhooks:** Si el servidor se cae entre actualizar el job y entregar el webhook, la entrega se pierde. Un outbox (tabla `webhook_deliveries` + worker) garantiza at-least-once delivery.
+- **Circuit breaker hacia el procesador:** Si el procesador está caído, fallar rápido con 503 sin llegar a descontar créditos.
+- **Graceful shutdown:** Capturar SIGTERM y esperar a operaciones en vuelo antes de cerrar.
+- **Cola real:** Sustituir el mock por Cloud Tasks, SQS o Bull para que el 202 sea inmediato y el procesamiento ocurra fuera del ciclo de vida del request.
+
+### Seguridad
+
+- **Rotación de API keys:** No hay forma de rotar una key comprometida sin borrar el usuario. En producción necesitas emitir una nueva key e invalidar la antigua con período de gracia.
+- **Audit log:** Registrar quién hizo qué y cuándo — imprescindible para investigar cobros duplicados u otras incidencias.
+- **Seguridad a nivel de arquitectura:** DB y callback interno dentro de VPC, WAF delante del API, secrets en gestor dedicado (Secret Manager), mTLS entre servicios internos.
+- **Infra como código con Pulumi:** VPC, base de datos, contenedores y secrets en TypeScript con Pulumi para reproducir entornos (dev/staging/prod) de forma consistente.
+
+### Escalabilidad
+
+- **PgBouncer:** Connection pooling entre la API y Postgres — con múltiples instancias cada una abre su propio pool y Postgres tiene un límite de conexiones.
+- **Redis para idempotencia y concurrencia:** La tabla `idempotency_cache` y el count de jobs activos no escalan bien con tráfico alto. Redis con operaciones atómicas es más adecuado.
+- **Patrón repositorio:** Extraer las queries a `repositories/` con interfaces definidas — facilita cambiar de motor de DB y testear con mocks sin tocar la lógica de negocio.
+
+### Operaciones y DX
+
+- **Documentación:** Spec OpenAPI generada desde el código, playground interactivo (Swagger UI), y guía de verificación de firma de webhooks para desarrolladores externos.
+- **Zero-downtime migrations:** Estrategia expand/contract para no bloquear la DB en deploys.
+- **Rate limiting global:** Límite de requests por minuto por API key, además del límite de concurrencia por plan.
+- **Reintentos de webhook desde admin:** `POST /admin/jobs/:id/retry-webhook` para reintentar manualmente entregas fallidas.
+- **Expiración de jobs:** Limpiar jobs completados/fallidos antiguos para no crecer indefinidamente.
+- **Observabilidad:** Logs estructurados con correlation ID, métricas de jobs y latencia de webhook, health check que verifique conexión a DB.
+- **Tests:** Webhook con mock de `fetch`, 402 por créditos y tests E2E con contenedores reales.

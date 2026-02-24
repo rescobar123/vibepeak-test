@@ -94,7 +94,7 @@ export async function createJob(
       .returning(['uuid', 'created_at']);
 
     await trx.commit();
-    const jobId = job.uuid;
+    const jobId = `job_${job.uuid}`;
     const createdAt = toISO(new Date(job.created_at)) ?? new Date().toISOString();
     const statusUrl = `/v1/jobs/${jobId}`;
     const response: CreateJobResult = { jobId, status: JOB_STATUS.QUEUED, statusUrl, createdAt };
@@ -134,8 +134,9 @@ export async function getJobByUuid(
   user: AuthUser,
   jobUuid: string
 ): Promise<{ ok: true; data: Record<string, unknown> } | { ok: false; status: 404 }> {
+  const uuid = jobUuid.startsWith('job_') ? jobUuid.slice(4) : jobUuid;
   const job = await db('jobs')
-    .where('uuid', jobUuid)
+    .where('uuid', uuid)
     .where('user_id', user.id)
     .first();
 
@@ -144,7 +145,7 @@ export async function getJobByUuid(
   }
 
   const base: Record<string, unknown> = {
-    jobId: job.uuid,
+    jobId: `job_${job.uuid}`,
     status: job.status,
   };
 
@@ -175,23 +176,24 @@ function toISO(date: Date | string | null): string | undefined {
 
 export async function handleProcessingCallback(body: CallbackBody): Promise<{ ok: true } | { ok: false; status: number }> {
   const { jobId, status, resultUrl, error } = body;
-  const job = await db('jobs').where('uuid', jobId).first();
+  const uuid = jobId.startsWith('job_') ? jobId.slice(4) : jobId;
+  const job = await db('jobs').where('uuid', uuid).first();
   if (!job) {
     return { ok: false, status: 404 };
   }
 
   if (status === JOB_STATUS.COMPLETED) {
     await db('jobs')
-      .where('uuid', jobId)
+      .where('uuid', uuid)
       .update({ status: JOB_STATUS.COMPLETED, result_url: resultUrl || null, completed_at: db.fn.now() });
   } else {
     await db('jobs')
-      .where('uuid', jobId)
+      .where('uuid', uuid)
       .update({ status: JOB_STATUS.FAILED, error: error ? JSON.stringify(error) : null, failed_at: db.fn.now() });
   }
 
   if (job.webhook_url) {
-    const updated = await db('jobs').where('uuid', jobId).first();
+    const updated = await db('jobs').where('uuid', uuid).first();
     const user = await db('users').where('id', job.user_id).select('key_secret').first();
     if (updated && user?.key_secret) {
       let parsedError: { code: string; message: string } | undefined;
@@ -203,7 +205,7 @@ export async function handleProcessingCallback(body: CallbackBody): Promise<{ ok
         }
       }
       const payload = {
-        jobId: updated.uuid,
+        jobId: `job_${updated.uuid}`,
         status: updated.status,
         ...(updated.result_url && { resultUrl: updated.result_url }),
         ...(parsedError && { error: parsedError }),

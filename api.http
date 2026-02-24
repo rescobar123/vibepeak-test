@@ -1,7 +1,8 @@
 ### Variables
 @baseUrl = http://localhost:3000
 @token = pk_test_12345
-@jobId = 73630009-9d1f-47b9-a19c-06d841e622ce
+#or pk_pro_67890 100 credits
+@jobId = job_889345b7-488a-4666-97e6-4ba2177181cc
 # Para probar webhook: entra en https://webhook.site y copia tu URL única aquí
 @webhookUrl = https://webhook.site/9b0fc342-0f49-448f-abbe-68e99615f364
 
@@ -106,7 +107,7 @@ Authorization: Bearer {{token}}
 # 5) Ejecuta "Disparar callback COMPLETED" (o FAILED). En 1–2 s nuestro API hará POST a tu URL
 #    con el body, X-Signature (HMAC-SHA256) y X-Timestamp. Revísalo en webhook.site.
 
-@jobIdWebhook = 73630009-9d1f-47b9-a19c-06d841e622ce
+@jobIdWebhook = job_889345b7-488a-4666-97e6-4ba2177181cc
 
 ### Crear job con webhook (para probar)
 POST {{baseUrl}}/v1/jobs
