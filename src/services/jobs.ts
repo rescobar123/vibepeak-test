@@ -4,6 +4,7 @@ import { validateUrl, validateWebhookUrl } from '../lib/ssrf';
 import { config } from '../config';
 import type { AuthUser } from '../types';
 import { JOB_STATUS } from '../types/job';
+import { deliverWebhook } from './webhook';
 
 export interface CreateJobBody {
   imageUrl: string;
@@ -23,10 +24,6 @@ export type CreateJobError =
   | { status: 402; code: string; message: string }
   | { status: 429; code: string; message: string }
   | { status: 503; code: string; message: string };
-
-function toISO(date: Date): string {
-  return date.toISOString();
-}
 
 export async function createJob(
   user: AuthUser,
@@ -98,7 +95,7 @@ export async function createJob(
 
     await trx.commit();
     const jobId = job.uuid;
-    const createdAt = toISO(new Date(job.created_at));
+    const createdAt = toISO(new Date(job.created_at)) ?? new Date().toISOString();
     const statusUrl = `/v1/jobs/${jobId}`;
     const response: CreateJobResult = { jobId, status: JOB_STATUS.QUEUED, statusUrl, createdAt };
 
@@ -171,6 +168,11 @@ export interface CallbackBody {
   error?: { code: string; message: string };
 }
 
+function toISO(date: Date | string | null): string | undefined {
+  if (date == null) return undefined;
+  return new Date(date).toISOString();
+}
+
 export async function handleProcessingCallback(body: CallbackBody): Promise<{ ok: true } | { ok: false; status: number }> {
   const { jobId, status, resultUrl, error } = body;
   const job = await db('jobs').where('uuid', jobId).first();
@@ -186,6 +188,33 @@ export async function handleProcessingCallback(body: CallbackBody): Promise<{ ok
     await db('jobs')
       .where('uuid', jobId)
       .update({ status: JOB_STATUS.FAILED, error: error ? JSON.stringify(error) : null, failed_at: db.fn.now() });
+  }
+
+  if (job.webhook_url) {
+    const updated = await db('jobs').where('uuid', jobId).first();
+    const user = await db('users').where('id', job.user_id).select('key_secret').first();
+    if (updated && user?.key_secret) {
+      let parsedError: { code: string; message: string } | undefined;
+      if (updated.error) {
+        try {
+          parsedError = JSON.parse(updated.error) as { code: string; message: string };
+        } catch {
+          parsedError = undefined;
+        }
+      }
+      const payload = {
+        jobId: updated.uuid,
+        status: updated.status,
+        ...(updated.result_url && { resultUrl: updated.result_url }),
+        ...(parsedError && { error: parsedError }),
+        ...(updated.completed_at && { completedAt: toISO(updated.completed_at) }),
+        ...(updated.failed_at && { failedAt: toISO(updated.failed_at) }),
+      };
+      const result = await deliverWebhook(payload, job.webhook_url, user.key_secret);
+      if (!result.ok) {
+        console.error('[webhook] delivery failed:', result.lastError);
+      }
+    }
   }
 
   return { ok: true };
