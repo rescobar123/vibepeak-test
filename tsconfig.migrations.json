@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "outDir": "./dist/db/migrations",
+    "rootDir": "./src/db/migrations",
+    "declaration": false,
+    "declarationMap": false
+  },
+  "include": ["src/db/migrations/**/*.ts"],
+  "exclude": ["node_modules", "dist"]
+}
