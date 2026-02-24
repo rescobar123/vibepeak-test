@@ -10,7 +10,10 @@
     "knex": "knex",
     "migrate:latest": "pnpm exec ts-node -r dotenv/config node_modules/knex/bin/cli.js migrate:latest",
     "migrate:rollback": "pnpm exec knex migrate:rollback",
-    "seed:run": "pnpm exec knex seed:run"
+    "seed:run": "pnpm exec knex seed:run",
+    "start": "node dist/index.js",
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
   "engines": {
     "node": ">=20"
@@ -26,6 +29,9 @@
     "@types/node": "^22.9.0",
     "typescript": "^5.6.3",
     "ts-node": "^10.9.2",
-    "ts-node-dev": "^2.0.0"
+    "ts-node-dev": "^2.0.0",
+    "vitest": "^2.1.0",
+    "supertest": "^7.0.0",
+    "@types/supertest": "^6.0.2"
   }
 }
