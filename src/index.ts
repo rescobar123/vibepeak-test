@@ -1,13 +1,5 @@
-import express from 'express';
+import app from './app';
 import { config } from './config';
-
-const app = express();
-
-app.use(express.json());
-
-app.get('/health', (_req, res) => {
-  res.json({ status: 'ok', service: 'vibepeak-api-gateway' });
-});
 
 app.listen(config.port, () => {
   console.log(`API listening on port ${config.port}`);
