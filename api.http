@@ -1,0 +1,146 @@
+### Variables
+@baseUrl = http://localhost:3000
+@token = pk_test_12345
+#or pk_pro_67890 100 credits
+@jobId = job_889345b7-488a-4666-97e6-4ba2177181cc
+# Para probar webhook: entra en https://webhook.site y copia tu URL única aquí
+@webhookUrl = https://webhook.site/9b0fc342-0f49-448f-abbe-68e99615f364
+
+### Health
+GET {{baseUrl}}/
+###
+GET {{baseUrl}}/health
+###
+
+### Auth: sin token (401)
+POST {{baseUrl}}/v1/jobs
+Content-Type: application/json
+
+{
+  "imageUrl": "https://example.com/photo.jpg"
+}
+###
+
+### Auth: token inválido (401)
+POST {{baseUrl}}/v1/jobs
+Authorization: Bearer token_invalido
+Content-Type: application/json
+
+{
+  "imageUrl": "https://example.com/photo.jpg"
+}
+###
+
+### Crear job (202)
+POST {{baseUrl}}/v1/jobs
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "imageUrl": "https://example.com/photo.jpg",
+  "webhookUrl": "https://cliente.com/webhook/resultado",
+  "options": {
+    "style": "professional",
+    "format": "landscape"
+  }
+}
+###
+
+### Crear job mínimo (solo imageUrl)
+POST {{baseUrl}}/v1/jobs
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "imageUrl": "https://example.com/photo.jpg"
+}
+###
+
+### Idempotencia: misma key devuelve respuesta cacheada (202, sin cobrar de nuevo)
+POST {{baseUrl}}/v1/jobs
+Authorization: Bearer {{token}}
+Idempotency-Key: my-unique-key-123
+Content-Type: application/json
+
+{
+  "imageUrl": "https://example.com/photo2.jpg"
+}
+###
+# Ejecutar de nuevo la misma request: debe devolver el mismo jobId sin descontar otro crédito.
+
+### SSRF: imageUrl privada (400)
+POST {{baseUrl}}/v1/jobs
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "imageUrl": "http://192.168.1.1/photo.jpg"
+}
+###
+
+### Webhook sin HTTPS (400)
+POST {{baseUrl}}/v1/jobs
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "imageUrl": "https://example.com/photo.jpg",
+  "webhookUrl": "http://cliente.com/webhook"
+}
+###
+
+### Consultar estado de un job (edita @jobId arriba con el uuid que devolvió POST /v1/jobs)
+GET {{baseUrl}}/v1/jobs/{{jobId}}
+Authorization: Bearer {{token}}
+###
+
+### Job de otro usuario o inexistente (404)
+GET {{baseUrl}}/v1/jobs/00000000-0000-0000-0000-000000000000
+Authorization: Bearer {{token}}
+###
+
+### --- Probar webhook ---
+# 1) Entra en https://webhook.site (te dan una URL única).
+# 2) Pega esa URL en @webhookUrl arriba.
+# 3) Ejecuta la request "Crear job con webhook (para probar)".
+# 4) Copia el jobId de la respuesta y pégalo en @jobIdWebhook abajo.
+# 5) Ejecuta "Disparar callback COMPLETED" (o FAILED). En 1–2 s nuestro API hará POST a tu URL
+#    con el body, X-Signature (HMAC-SHA256) y X-Timestamp. Revísalo en webhook.site.
+
+@jobIdWebhook = job_889345b7-488a-4666-97e6-4ba2177181cc
+
+### Crear job con webhook (para probar)
+POST {{baseUrl}}/v1/jobs
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "imageUrl": "https://example.com/photo.jpg",
+  "webhookUrl": "{{webhookUrl}}"
+}
+###
+
+### Disparar callback COMPLETED (para ver el webhook sin esperar al mock)
+POST {{baseUrl}}/internal/callback
+Content-Type: application/json
+
+{
+  "jobId": "{{jobIdWebhook}}",
+  "status": "COMPLETED",
+  "resultUrl": "https://storage.example.com/resultado.jpg"
+}
+###
+
+### Disparar callback FAILED (opcional)
+# POST {{baseUrl}}/internal/callback
+# Content-Type: application/json
+#
+# {
+#   "jobId": "{{jobIdWebhook}}",
+#   "status": "FAILED",
+#   "error": {
+#     "code": "PROCESSING_FAILED",
+#     "message": "Image processing failed after maximum retries"
+#   }
+# }
+###
