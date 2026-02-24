@@ -1,11 +1,15 @@
 import type { Knex } from 'knex';
 
+const STATUS_ENUM = 'job_status_enum';
+
 export async function up(knex: Knex): Promise<void> {
+  await knex.raw(`CREATE TYPE ${STATUS_ENUM} AS ENUM ('QUEUED', 'PROCESSING', 'COMPLETED', 'FAILED')`);
+
   await knex.schema.createTable('jobs', (table) => {
     table.increments('id').primary();
     table.uuid('uuid').unique().notNullable().defaultTo(knex.raw('gen_random_uuid()'));
     table.integer('user_id').unsigned().notNullable().references('id').inTable('users').onDelete('CASCADE');
-    table.string('status', 32).notNullable();
+    table.specificType('status', STATUS_ENUM).notNullable().defaultTo('QUEUED');
     table.string('image_url', 2048).notNullable();
     table.string('webhook_url', 2048);
     table.jsonb('options');
@@ -25,4 +29,5 @@ export async function up(knex: Knex): Promise<void> {
 
 export async function down(knex: Knex): Promise<void> {
   await knex.schema.dropTableIfExists('jobs');
+  await knex.raw(`DROP TYPE IF EXISTS ${STATUS_ENUM}`);
 }

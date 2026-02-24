@@ -26,7 +26,7 @@ export function createMockProcessor(): ProcessingBackend {
       const body = failed
         ? {
             jobId,
-            status: 'failed' as const,
+            status: 'FAILED' as const,
             error: {
               code: 'PROCESSING_FAILED',
               message: 'Image processing failed after maximum retries',
@@ -34,7 +34,7 @@ export function createMockProcessor(): ProcessingBackend {
           }
         : {
             jobId,
-            status: 'completed' as const,
+            status: 'COMPLETED' as const,
             resultUrl: 'https://storage.example.com/resultado.jpg',
           };
 

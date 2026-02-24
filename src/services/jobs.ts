@@ -3,6 +3,7 @@ import { getProcessor } from './processing';
 import { validateUrl, validateWebhookUrl } from '../lib/ssrf';
 import { config } from '../config';
 import type { AuthUser } from '../types';
+import { JOB_STATUS } from '../types/job';
 
 export interface CreateJobBody {
   imageUrl: string;
@@ -66,7 +67,7 @@ export async function createJob(
 
   const activeCount = await db('jobs')
     .where('user_id', user.id)
-    .whereIn('status', ['queued', 'processing'])
+    .whereIn('status', [JOB_STATUS.QUEUED, JOB_STATUS.PROCESSING])
     .count('id as count')
     .first();
   const count = Number((activeCount as { count: string }).count);
@@ -88,7 +89,7 @@ export async function createJob(
     const [job] = await trx('jobs')
       .insert({
         user_id: user.id,
-        status: 'queued',
+        status: JOB_STATUS.QUEUED,
         image_url: imageUrl,
         webhook_url: webhookUrl || null,
         options: options ? JSON.stringify(options) : null,
@@ -99,7 +100,7 @@ export async function createJob(
     const jobId = job.uuid;
     const createdAt = toISO(new Date(job.created_at));
     const statusUrl = `/v1/jobs/${jobId}`;
-    const response: CreateJobResult = { jobId, status: 'queued', statusUrl, createdAt };
+    const response: CreateJobResult = { jobId, status: JOB_STATUS.QUEUED, statusUrl, createdAt };
 
     try {
       const processor = getProcessor();
@@ -150,12 +151,12 @@ export async function getJobByUuid(
     status: job.status,
   };
 
-  if (job.status === 'queued' || job.status === 'processing') {
+  if (job.status === JOB_STATUS.QUEUED || job.status === JOB_STATUS.PROCESSING) {
     base.createdAt = job.created_at ? toISO(new Date(job.created_at)) : undefined;
-  } else if (job.status === 'completed') {
+  } else if (job.status === JOB_STATUS.COMPLETED) {
     base.resultUrl = job.result_url;
     base.completedAt = job.completed_at ? toISO(new Date(job.completed_at)) : undefined;
-  } else if (job.status === 'failed') {
+  } else if (job.status === JOB_STATUS.FAILED) {
     base.error = job.error as object | undefined;
     base.failedAt = job.failed_at ? toISO(new Date(job.failed_at)) : undefined;
   }
@@ -165,7 +166,7 @@ export async function getJobByUuid(
 
 export interface CallbackBody {
   jobId: string;
-  status: 'completed' | 'failed';
+  status: typeof JOB_STATUS.COMPLETED | typeof JOB_STATUS.FAILED;
   resultUrl?: string;
   error?: { code: string; message: string };
 }
@@ -177,14 +178,14 @@ export async function handleProcessingCallback(body: CallbackBody): Promise<{ ok
     return { ok: false, status: 404 };
   }
 
-  if (status === 'completed') {
+  if (status === JOB_STATUS.COMPLETED) {
     await db('jobs')
       .where('uuid', jobId)
-      .update({ status: 'completed', result_url: resultUrl || null, completed_at: db.fn.now() });
+      .update({ status: JOB_STATUS.COMPLETED, result_url: resultUrl || null, completed_at: db.fn.now() });
   } else {
     await db('jobs')
       .where('uuid', jobId)
-      .update({ status: 'failed', error: error ? JSON.stringify(error) : null, failed_at: db.fn.now() });
+      .update({ status: JOB_STATUS.FAILED, error: error ? JSON.stringify(error) : null, failed_at: db.fn.now() });
   }
 
   return { ok: true };

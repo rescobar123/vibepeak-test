@@ -97,23 +97,20 @@ Authorization: Bearer {{token}}
 ###
 
 ### Internal callback (lo llama el mock; útil para probar a mano)
-# Sustituye JOB_UUID por un uuid de un job en cola
+# Sustituye JOB_UUID por un uuid de un job en cola. Status en MAYÚSCULAS.
 # POST {{baseUrl}}/internal/callback
 # Content-Type: application/json
 #
 # {
 #   "jobId": "JOB_UUID",
-#   "status": "completed",
+#   "status": "COMPLETED",
 #   "resultUrl": "https://storage.example.com/resultado.jpg"
 # }
 ###
 # Fallo:
-# POST {{baseUrl}}/internal/callback
-# Content-Type: application/json
-#
 # {
 #   "jobId": "JOB_UUID",
-#   "status": "failed",
+#   "status": "FAILED",
 #   "error": {
 #     "code": "PROCESSING_FAILED",
 #     "message": "Image processing failed after maximum retries"
